@@ -7,5 +7,5 @@ export function useChallenges(): Challenge[] {
 }
 
 export function useUnresolvedChallenges(): Challenge[] {
-  return useLiveQuery(() => db.challenges.where('resolved').equals(0).toArray(), []) ?? []
+  return useLiveQuery(() => db.challenges.filter((c) => !c.resolved).toArray(), []) ?? []
 }

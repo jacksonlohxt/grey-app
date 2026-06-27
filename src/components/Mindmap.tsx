@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import ReactFlow, {
   Background,
   Controls,
@@ -6,6 +6,10 @@ import ReactFlow, {
   type Node,
   type Edge,
   type NodeMouseHandler,
+  type NodeDragHandler,
+  type OnMoveEnd,
+  type Viewport,
+  type XYPosition,
 } from 'reactflow'
 import 'reactflow/dist/style.css'
 import { useInsightsByCategory } from '../hooks/useInsights'
@@ -138,14 +142,23 @@ interface MindmapProps {
 
 export function Mindmap({ onSelectInsight }: MindmapProps) {
   const insightsByCategory = useInsightsByCategory()
-  const { nodes: derivedNodes, edges: derivedEdges } = useMemo(
-    () => buildGraph(insightsByCategory),
-    [insightsByCategory],
-  )
+  const draggedPositionsRef = useRef(new Map<string, XYPosition>())
+  const viewportRef = useRef<Viewport | null>(null)
+
+  const { nodes: derivedNodes, edges: derivedEdges } = useMemo(() => {
+    const graph = buildGraph(insightsByCategory)
+    for (const node of graph.nodes) {
+      const draggedPosition = draggedPositionsRef.current.get(node.id)
+      if (draggedPosition) node.position = draggedPosition
+    }
+    return graph
+  }, [insightsByCategory])
 
   // Remount ReactFlow whenever the node set changes so nodes are freshly
   // measured; avoids the "visibility: hidden" stall that occurs when nodes
-  // are injected into an already-mounted instance via setNodes().
+  // are injected into an already-mounted instance via setNodes(). Viewport
+  // and manually dragged node positions are captured in refs and restored
+  // on remount so pan/zoom/drag state survives data updates.
   const graphKey = derivedNodes.map((n) => n.id).join(',')
 
   const handleNodeClick: NodeMouseHandler = useCallback(
@@ -157,17 +170,26 @@ export function Mindmap({ onSelectInsight }: MindmapProps) {
     [onSelectInsight],
   )
 
+  const handleNodeDragStop: NodeDragHandler = useCallback((_event, node) => {
+    draggedPositionsRef.current.set(node.id, node.position)
+  }, [])
+
+  const handleMoveEnd: OnMoveEnd = useCallback((_event, viewport) => {
+    viewportRef.current = viewport
+  }, [])
+
   return (
     <div className="w-full h-full">
-      {/* key remounts ReactFlow on data change; defaultNodes/defaultEdges let
-          ReactFlow manage internal state so node measurement works correctly */}
       <ReactFlow
         key={graphKey}
         defaultNodes={derivedNodes}
         defaultEdges={derivedEdges}
-        onNodeClick={handleNodeClick}
-        fitView
+        defaultViewport={viewportRef.current ?? undefined}
+        fitView={viewportRef.current === null}
         fitViewOptions={{ padding: 0.2 }}
+        onNodeClick={handleNodeClick}
+        onNodeDragStop={handleNodeDragStop}
+        onMoveEnd={handleMoveEnd}
         minZoom={0.3}
         maxZoom={2}
       >

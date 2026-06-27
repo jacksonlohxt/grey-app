@@ -63,6 +63,6 @@ src/
 
 - **API key in browser**: `VITE_ANTHROPIC_API_KEY` is exposed to the browser. This is intentional (no backend). Treat the key as a low-trust personal key and do not share deployments publicly.
 - **Topic matching is exact (normalised)**: Two diary entries must produce the exact same topic string (case-insensitive) for the comparison logic to fire. Claude is prompted to use concise 3–6 word topic labels; slight wording differences across entries will create new insights rather than challenges.
-- **Mindmap layout is deterministic but not persistent**: Node positions are recalculated from scratch on every data update (radial layout). Users can drag nodes but positions reset after a page reload.
+- **Mindmap layout is deterministic but not persistent**: Node positions are recalculated from scratch (radial layout) on every data update. Manually dragged positions and the current pan/zoom are kept in refs and reapplied across the remount that a data update triggers, but neither survives a page reload.
 - **No pagination on large insight sets**: ReactFlow renders all nodes in the DOM. Very large mindmaps (hundreds of topics) may feel sluggish.
-- **Dexie boolean index**: `useChallenges.ts` queries `resolved = 0` (Dexie stores booleans as 0/1 integers in IndexedDB indexes).
+- **Dexie boolean fields aren't indexable**: IndexedDB cannot index boolean values, so `challenges.resolved` (a real `boolean`) can never be queried via `.where('resolved')`. `useChallenges.ts` filters for unresolved challenges in JS (`.filter(c => !c.resolved)`) instead of using the index.

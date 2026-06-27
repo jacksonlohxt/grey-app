@@ -26,6 +26,8 @@ export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
     setResult(null)
 
     let entryId: number | undefined
+    const createdInsightIds: number[] = []
+    const createdChallengeIds: number[] = []
     try {
       const extracted = await extractInsights(text)
 
@@ -57,27 +59,30 @@ export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
               createdAt: new Date().toISOString(),
               updatedAt: new Date().toISOString(),
             })) as number
+            createdInsightIds.push(newInsightId)
 
-            await db.challenges.add({
+            const newChallengeId = (await db.challenges.add({
               topic: ext.topic,
               oldInsightId: closeMatch.id!,
               newInsightId,
               oldText: closeMatch.ideaText,
               newText: ext.ideaText,
               resolved: false,
-            })
+            })) as number
+            createdChallengeIds.push(newChallengeId)
             challengesCreated++
           }
           insightsExtracted++
         } else {
-          await db.insights.add({
+          const newInsightId = (await db.insights.add({
             category: ext.category,
             topic: ext.topic,
             ideaText: ext.ideaText,
             entryIds: [entryId],
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
-          })
+          })) as number
+          createdInsightIds.push(newInsightId)
           insightsExtracted++
         }
       }
@@ -87,7 +92,10 @@ export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
       setResult({ insightsExtracted, challengesCreated })
       setStatus('done')
     } catch (err) {
-      // Roll back the entry row if it was written but processing failed
+      // Roll back everything written so far if processing failed partway
+      // through, so no insight/challenge row is left pointing at a deleted entry
+      await db.challenges.bulkDelete(createdChallengeIds).catch(() => undefined)
+      await db.insights.bulkDelete(createdInsightIds).catch(() => undefined)
       if (entryId !== undefined) {
         await db.entries.delete(entryId).catch(() => undefined)
       }
