@@ -1,13 +1,13 @@
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import ReactFlow, {
   Background,
   Controls,
   MiniMap,
+  useViewport,
   type Node,
   type Edge,
   type NodeMouseHandler,
   type NodeDragHandler,
-  type OnMoveEnd,
   type Viewport,
   type XYPosition,
 } from 'reactflow'
@@ -136,6 +136,14 @@ function buildGraph(insightsByCategory: Record<string, Insight[]>): {
   return { nodes, edges }
 }
 
+function ViewportSync({ viewportRef }: { viewportRef: MutableRefObject<Viewport | null> }) {
+  const viewport = useViewport()
+  useEffect(() => {
+    viewportRef.current = viewport
+  }, [viewport, viewportRef])
+  return null
+}
+
 interface MindmapProps {
   onSelectInsight: (insight: Insight) => void
 }
@@ -158,7 +166,10 @@ export function Mindmap({ onSelectInsight }: MindmapProps) {
   // measured; avoids the "visibility: hidden" stall that occurs when nodes
   // are injected into an already-mounted instance via setNodes(). Viewport
   // and manually dragged node positions are captured in refs and restored
-  // on remount so pan/zoom/drag state survives data updates.
+  // on remount so pan/zoom/drag state survives data updates. Viewport is
+  // tracked via useViewport() (ViewportSync) rather than onMoveEnd so that
+  // Controls-button zoom/fit-view changes are captured too, not just
+  // pane-drag/wheel gestures.
   const graphKey = derivedNodes.map((n) => n.id).join(',')
 
   const handleNodeClick: NodeMouseHandler = useCallback(
@@ -174,10 +185,6 @@ export function Mindmap({ onSelectInsight }: MindmapProps) {
     draggedPositionsRef.current.set(node.id, node.position)
   }, [])
 
-  const handleMoveEnd: OnMoveEnd = useCallback((_event, viewport) => {
-    viewportRef.current = viewport
-  }, [])
-
   return (
     <div className="w-full h-full">
       <ReactFlow
@@ -189,13 +196,13 @@ export function Mindmap({ onSelectInsight }: MindmapProps) {
         fitViewOptions={{ padding: 0.2 }}
         onNodeClick={handleNodeClick}
         onNodeDragStop={handleNodeDragStop}
-        onMoveEnd={handleMoveEnd}
         minZoom={0.3}
         maxZoom={2}
       >
         <Background color="#374151" gap={24} />
         <Controls />
         <MiniMap nodeColor={(n) => (n.style?.background as string) ?? '#374151'} />
+        <ViewportSync viewportRef={viewportRef} />
       </ReactFlow>
     </div>
   )
