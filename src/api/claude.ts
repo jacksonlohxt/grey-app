@@ -45,9 +45,23 @@ Return ONLY valid JSON array, no other text. Example:
     ],
   })
 
-  const text = response.content[0].type === 'text' ? response.content[0].text : ''
+  const block = response.content[0]
+  const text = block && block.type === 'text' ? block.text : ''
   const cleaned = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()
-  return JSON.parse(cleaned) as ExtractedInsight[]
+  const parsed = JSON.parse(cleaned)
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every(
+      (item) =>
+        item &&
+        typeof item.category === 'string' &&
+        typeof item.topic === 'string' &&
+        typeof item.ideaText === 'string',
+    )
+  ) {
+    throw new Error('Claude returned an unexpected shape for extracted insights')
+  }
+  return parsed as ExtractedInsight[]
 }
 
 export async function compareIdeas(
@@ -75,7 +89,16 @@ Return ONLY valid JSON with:
     ],
   })
 
-  const text = response.content[0].type === 'text' ? response.content[0].text : ''
+  const block = response.content[0]
+  const text = block && block.type === 'text' ? block.text : ''
   const cleaned = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()
-  return JSON.parse(cleaned) as ComparisonResult
+  const parsed = JSON.parse(cleaned)
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    !['same', 'evolved', 'different'].includes(parsed.match)
+  ) {
+    throw new Error('Claude returned an unexpected shape for idea comparison')
+  }
+  return parsed as ComparisonResult
 }

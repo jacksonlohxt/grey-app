@@ -43,7 +43,11 @@ export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
         // Pick the most recently stored insight for this topic so comparison
         // is always against the latest version, not the original.
         const existing = await db.insights
-          .filter((i: Insight) => i.topic.toLowerCase().trim() === normalizedTopic)
+          .filter(
+            (i: Insight) =>
+              i.topic.toLowerCase().trim() === normalizedTopic &&
+              !createdInsightIds.includes(i.id!),
+          )
           .toArray()
         const closeMatch = existing.sort((a, b) => (b.id ?? 0) - (a.id ?? 0))[0]
 

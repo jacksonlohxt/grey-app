@@ -136,11 +136,17 @@ function buildGraph(insightsByCategory: Record<string, Insight[]>): {
   return { nodes, edges }
 }
 
-function ViewportSync({ viewportRef }: { viewportRef: MutableRefObject<Viewport | null> }) {
+function ViewportSync({
+  viewportRef,
+  enabled,
+}: {
+  viewportRef: MutableRefObject<Viewport | null>
+  enabled: boolean
+}) {
   const viewport = useViewport()
   useEffect(() => {
-    viewportRef.current = viewport
-  }, [viewport, viewportRef])
+    if (enabled) viewportRef.current = viewport
+  }, [viewport, viewportRef, enabled])
   return null
 }
 
@@ -171,6 +177,7 @@ export function Mindmap({ onSelectInsight }: MindmapProps) {
   // Controls-button zoom/fit-view changes are captured too, not just
   // pane-drag/wheel gestures.
   const graphKey = derivedNodes.map((n) => n.id).join(',')
+  const hasContent = derivedNodes.length > 1
 
   const handleNodeClick: NodeMouseHandler = useCallback(
     (_event, node) => {
@@ -202,7 +209,7 @@ export function Mindmap({ onSelectInsight }: MindmapProps) {
         <Background color="#374151" gap={24} />
         <Controls />
         <MiniMap nodeColor={(n) => (n.style?.background as string) ?? '#374151'} />
-        <ViewportSync viewportRef={viewportRef} />
+        <ViewportSync viewportRef={viewportRef} enabled={hasContent} />
       </ReactFlow>
     </div>
   )
