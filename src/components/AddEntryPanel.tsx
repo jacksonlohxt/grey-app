@@ -31,13 +31,22 @@ export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
     try {
       const extracted = await extractInsights(text)
 
+      // Collapse insights that share a normalized topic within this single
+      // entry so one topic produces at most one new insight/challenge, keeping
+      // the one-node-per-topic invariant intact.
+      const dedupedByTopic = new Map<string, (typeof extracted)[number]>()
+      for (const ext of extracted) {
+        dedupedByTopic.set(ext.topic.toLowerCase().trim(), ext)
+      }
+      const deduped = [...dedupedByTopic.values()]
+
       // Only write the entry after Claude succeeds to avoid orphan rows
       entryId = (await db.entries.add({ date, rawText: text })) as number
 
       let challengesCreated = 0
       let insightsExtracted = 0
 
-      for (const ext of extracted) {
+      for (const ext of deduped) {
         const normalizedTopic = ext.topic.toLowerCase().trim()
 
         // Pick the most recently stored insight for this topic so comparison
