@@ -39,9 +39,10 @@ export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
 
       for (const ext of extracted) {
         const normalizedTopic = ext.topic.toLowerCase().trim()
-        const closeMatch = await db.insights
+        const matchingInsights = await db.insights
           .filter((i: Insight) => i.topic.toLowerCase().trim() === normalizedTopic)
-          .first()
+          .toArray()
+        const closeMatch = matchingInsights.sort((a, b) => (b.id ?? 0) - (a.id ?? 0))[0]
 
         if (closeMatch) {
           const comparison = await compareIdeas(closeMatch.ideaText, ext.ideaText, ext.topic)
