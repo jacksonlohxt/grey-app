@@ -51,13 +51,14 @@ src/
 ## Data flow
 
 1. User pastes diary text in **AddEntryPanel** and clicks Process.
-2. `extractInsights()` sends text to `claude-sonnet-4-6`; returns `{ category, topic, ideaText }[]`.
-3. For each extracted insight, check IndexedDB for an existing insight with the same topic (case-insensitive).
+2. `extractInsights()` sends text to `claude-sonnet-4-6`; returns `{ category, topic, ideaText }[]`. The results are then deduplicated by normalised topic so a single entry yields at most one insight per topic.
+3. For each deduped insight, check IndexedDB for an existing insight with the same topic (case-insensitive), comparing against the **most recently created** match (highest `id`).
    - **No match** → insert new insight row.
    - **Match** → call `compareIdeas()` with old + new text.
      - `same` → skip.
      - `evolved` | `different` → insert new insight row **and** a challenge row linking old/new.
-4. Mindmap live-queries Dexie and re-renders whenever data changes.
+4. Writes are atomic per entry: the entry row is added only after Claude succeeds, and if any step fails partway through, every insight/challenge/entry row created during processing is rolled back so nothing is left orphaned.
+5. Mindmap live-queries Dexie and re-renders whenever data changes.
 
 ## Sharp edges
 
