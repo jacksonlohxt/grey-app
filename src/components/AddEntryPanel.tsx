@@ -1,0 +1,175 @@
+import { useState } from 'react'
+import { db } from '../db'
+import { extractInsights, compareIdeas } from '../api/claude'
+import type { Insight } from '../types'
+
+interface AddEntryPanelProps {
+  onClose: () => void
+}
+
+interface ProcessResult {
+  insightsExtracted: number
+  challengesCreated: number
+}
+
+export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
+  const [text, setText] = useState('')
+  const [date, setDate] = useState(new Date().toISOString().split('T')[0])
+  const [status, setStatus] = useState<'idle' | 'processing' | 'done' | 'error'>('idle')
+  const [result, setResult] = useState<ProcessResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleProcess() {
+    if (!text.trim()) return
+    setStatus('processing')
+    setError(null)
+    setResult(null)
+
+    try {
+      const entryId = await db.entries.add({
+        date,
+        rawText: text,
+      })
+
+      setStatus('processing')
+      const extracted = await extractInsights(text)
+
+      let challengesCreated = 0
+      let insightsExtracted = 0
+
+      for (const ext of extracted) {
+        const normalizedTopic = ext.topic.toLowerCase().trim()
+        const closeMatch = await db.insights
+          .filter((i: Insight) => i.topic.toLowerCase().trim() === normalizedTopic)
+          .first()
+
+        if (closeMatch) {
+          const comparison = await compareIdeas(closeMatch.ideaText, ext.ideaText, ext.topic)
+
+          if (comparison.match !== 'same') {
+            const newInsightId = await db.insights.add({
+              category: ext.category,
+              topic: ext.topic,
+              ideaText: ext.ideaText,
+              entryIds: [...closeMatch.entryIds, entryId as number],
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            })
+
+            await db.challenges.add({
+              topic: ext.topic,
+              oldInsightId: closeMatch.id!,
+              newInsightId: newInsightId as number,
+              oldText: closeMatch.ideaText,
+              newText: ext.ideaText,
+              resolved: false,
+            })
+            challengesCreated++
+          }
+          insightsExtracted++
+        } else {
+          await db.insights.add({
+            category: ext.category,
+            topic: ext.topic,
+            ideaText: ext.ideaText,
+            entryIds: [entryId as number],
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          })
+          insightsExtracted++
+        }
+      }
+
+      await db.entries.update(entryId as number, { processedAt: new Date().toISOString() })
+
+      setResult({ insightsExtracted, challengesCreated })
+      setStatus('done')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unknown error')
+      setStatus('error')
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-end sm:items-center justify-center z-50 p-4">
+      <div className="bg-gray-900 rounded-2xl w-full max-w-2xl flex flex-col gap-4 p-6 shadow-2xl border border-gray-700">
+        <div className="flex items-center justify-between">
+          <h2 className="text-white text-xl font-semibold">Add Diary Entry</h2>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-white transition-colors text-2xl leading-none"
+          >
+            &times;
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <label className="text-gray-300 text-sm font-medium">Date</label>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="bg-gray-800 text-white border border-gray-600 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-indigo-500"
+          />
+        </div>
+
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Paste your diary entry here…"
+          className="bg-gray-800 text-gray-100 border border-gray-600 rounded-xl p-4 text-sm min-h-[240px] resize-y focus:outline-none focus:border-indigo-500 placeholder:text-gray-500"
+        />
+
+        {status === 'done' && result && (
+          <div className="bg-emerald-900/40 border border-emerald-600 rounded-lg px-4 py-3 text-emerald-300 text-sm">
+            Extracted <strong>{result.insightsExtracted}</strong> insights.{' '}
+            {result.challengesCreated > 0
+              ? `Created ${result.challengesCreated} challenge${result.challengesCreated !== 1 ? 's' : ''} from evolved ideas.`
+              : 'No contradictions found.'}
+          </div>
+        )}
+
+        {status === 'error' && error && (
+          <div className="bg-red-900/40 border border-red-600 rounded-lg px-4 py-3 text-red-300 text-sm">
+            {error}
+          </div>
+        )}
+
+        <div className="flex gap-3 justify-end">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg text-gray-300 hover:text-white hover:bg-gray-700 transition-colors text-sm"
+          >
+            {status === 'done' ? 'Close' : 'Cancel'}
+          </button>
+          {status !== 'done' && (
+            <button
+              onClick={handleProcess}
+              disabled={status === 'processing' || !text.trim()}
+              className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium text-sm transition-colors flex items-center gap-2"
+            >
+              {status === 'processing' && (
+                <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                  />
+                </svg>
+              )}
+              {status === 'processing' ? 'Processing…' : 'Process'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
