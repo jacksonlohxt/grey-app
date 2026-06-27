@@ -25,42 +25,43 @@ export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
     setError(null)
     setResult(null)
 
+    let entryId: number | undefined
     try {
-      const entryId = await db.entries.add({
-        date,
-        rawText: text,
-      })
-
-      setStatus('processing')
       const extracted = await extractInsights(text)
+
+      // Only write the entry after Claude succeeds to avoid orphan rows
+      entryId = (await db.entries.add({ date, rawText: text })) as number
 
       let challengesCreated = 0
       let insightsExtracted = 0
 
       for (const ext of extracted) {
         const normalizedTopic = ext.topic.toLowerCase().trim()
-        const matchingInsights = await db.insights
+
+        // Pick the most recently stored insight for this topic so comparison
+        // is always against the latest version, not the original.
+        const existing = await db.insights
           .filter((i: Insight) => i.topic.toLowerCase().trim() === normalizedTopic)
           .toArray()
-        const closeMatch = matchingInsights.sort((a, b) => (b.id ?? 0) - (a.id ?? 0))[0]
+        const closeMatch = existing.sort((a, b) => (b.id ?? 0) - (a.id ?? 0))[0]
 
         if (closeMatch) {
           const comparison = await compareIdeas(closeMatch.ideaText, ext.ideaText, ext.topic)
 
           if (comparison.match !== 'same') {
-            const newInsightId = await db.insights.add({
+            const newInsightId = (await db.insights.add({
               category: ext.category,
               topic: ext.topic,
               ideaText: ext.ideaText,
-              entryIds: [...closeMatch.entryIds, entryId as number],
+              entryIds: [...closeMatch.entryIds, entryId],
               createdAt: new Date().toISOString(),
               updatedAt: new Date().toISOString(),
-            })
+            })) as number
 
             await db.challenges.add({
               topic: ext.topic,
               oldInsightId: closeMatch.id!,
-              newInsightId: newInsightId as number,
+              newInsightId,
               oldText: closeMatch.ideaText,
               newText: ext.ideaText,
               resolved: false,
@@ -73,7 +74,7 @@ export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
             category: ext.category,
             topic: ext.topic,
             ideaText: ext.ideaText,
-            entryIds: [entryId as number],
+            entryIds: [entryId],
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           })
@@ -81,11 +82,15 @@ export function AddEntryPanel({ onClose }: AddEntryPanelProps) {
         }
       }
 
-      await db.entries.update(entryId as number, { processedAt: new Date().toISOString() })
+      await db.entries.update(entryId, { processedAt: new Date().toISOString() })
 
       setResult({ insightsExtracted, challengesCreated })
       setStatus('done')
     } catch (err) {
+      // Roll back the entry row if it was written but processing failed
+      if (entryId !== undefined) {
+        await db.entries.delete(entryId).catch(() => undefined)
+      }
       setError(err instanceof Error ? err.message : 'Unknown error')
       setStatus('error')
     }

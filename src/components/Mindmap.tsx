@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import ReactFlow, {
   Background,
   Controls,
@@ -6,8 +6,6 @@ import ReactFlow, {
   type Node,
   type Edge,
   type NodeMouseHandler,
-  useNodesState,
-  useEdgesState,
 } from 'reactflow'
 import 'reactflow/dist/style.css'
 import { useInsightsByCategory } from '../hooks/useInsights'
@@ -145,13 +143,10 @@ export function Mindmap({ onSelectInsight }: MindmapProps) {
     [insightsByCategory],
   )
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(derivedNodes)
-  const [edges, setEdges, onEdgesChange] = useEdgesState(derivedEdges)
-
-  useEffect(() => {
-    setNodes(derivedNodes)
-    setEdges(derivedEdges)
-  }, [derivedNodes, derivedEdges, setNodes, setEdges])
+  // Remount ReactFlow whenever the node set changes so nodes are freshly
+  // measured; avoids the "visibility: hidden" stall that occurs when nodes
+  // are injected into an already-mounted instance via setNodes().
+  const graphKey = derivedNodes.map((n) => n.id).join(',')
 
   const handleNodeClick: NodeMouseHandler = useCallback(
     (_event, node) => {
@@ -164,11 +159,12 @@ export function Mindmap({ onSelectInsight }: MindmapProps) {
 
   return (
     <div className="w-full h-full">
+      {/* key remounts ReactFlow on data change; defaultNodes/defaultEdges let
+          ReactFlow manage internal state so node measurement works correctly */}
       <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
+        key={graphKey}
+        defaultNodes={derivedNodes}
+        defaultEdges={derivedEdges}
         onNodeClick={handleNodeClick}
         fitView
         fitViewOptions={{ padding: 0.2 }}
